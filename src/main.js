@@ -61,6 +61,10 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
   state.level = "tasks"; state.history = null; state.lastSave = null; state.base = {}; state.unlock = new Set(); state.reqNotes = {}; state.people = null; state.pu = {};
   const auth = () => me ? { id: me.id || "", raw: me.roleRaw || me.role, name: me.name || "", role: me.role, title: me.title || "", unit: me.unit || "", departments: me.departments || [], caps: me.caps, permMode: me.permMode } : {};
   const isAppr = () => isAdmin(me);
+  // Deputy CEOs (and their offices) get the dashboard split by reporting line; everyone else sees the group as one.
+  const isDceo = () => !!me && (/dceo|deputy/i.test(me.title || "") || ["dceo", "d-ceo-strategy-and-transformation"].includes(me.unit || ""));
+  // The key-activity strip, its blinking dot and the overdue pop-up are for the CEO, the DCEOs and chiefs, GMs and directors only.
+  const isWatcher = () => !!me && ["executive", "leader"].includes(me.role) && me.roleRaw !== "lea";
   // ---------- Plan view: one screen per reporting line, grouped by unit, only the activities at or above a weight ----------
   const pvOn = () => !!me && ["executive", "super_admin"].includes(me.role);   // Deputy CEOs and Group Strategy only
   function renderPview(){
@@ -1727,7 +1731,14 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     document.querySelectorAll("[data-person]").forEach(e => { const n = e.dataset.person; if (!n) return; e.textContent = /^u_[A-Za-z0-9]{22}$/.test(n) ? "Earlier user" : (e.hasAttribute("data-bare") ? n : `by ${n}`); });
   }
 
+  // Remember where the person is, so a refresh (or a new-version reload) puts them back on the same page, week and dashboard view.
+  const SESS = "wbg_where";
+  function saveWhere(){
+    if (!me || !state.sessReady) return;
+    try { sessionStorage.setItem(SESS, JSON.stringify({ tab: state.tab, week: state.week, dash: { type: state.dash.type, units: state.dash.units, period: state.dash.period, range: state.dash.range, category: state.dash.category || "" }, eth: state.eth })); } catch (e) {}
+  }
   function render(){
+    saveWhere();
     renderHero();
     help.refresh();
     const main = $("#main");
@@ -1768,7 +1779,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
   // Once a day, when the dashboard opens for the CEO, a DCEO or planning, say which key activities are overdue.
   function cwPopup(){
     try {
-      if (!me || !["executive", "super_admin", "planning"].includes(me.role) || document.querySelector(".cw-modal")) return;
+      if (!isWatcher() || document.querySelector(".cw-modal")) return;
       const d = document.getElementById("cwData"); if (!d || !Number(d.dataset.over)) return;
       const key = `wbg_cw_${me.uid || me.name}_${todayIso}`;
       let seen = ""; try { seen = localStorage.getItem(key) || ""; } catch (e) {}
@@ -1817,7 +1828,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     const w = ($("#main").clientWidth || 1000);
     const note = partial ? `<div class="slimnote">Loading the earlier weeks for the trends…</div>` : "";
     return note + renderDashboard({ monthWeeks: monthWeeks(state.eth, state.monthBasis), monthLabel: ethName(state.eth), weeks: dd.weeks, byWeek: by, byWeekAll: byAll, units: sortedUnits(), week: state.week, today: todayIso, filter: { ...state.dash, level: state.level },
-      alerts: attList, attScope: attScope ? unitName(attScope) : "", attUnit: attScope, showKey: !!me && canSeeWeight(rawRole()), pending: pendingFor().length, downloads, canUpdate: !!(me && !["executive"].includes(me.role)),
+      alerts: attList, attScope: attScope ? unitName(attScope) : "", attUnit: attScope, showLines: isDceo(), showWatch: isWatcher(), showKey: !!me && canSeeWeight(rawRole()), pending: pendingFor().length, downloads, canUpdate: !!(me && !["executive"].includes(me.role)),
       width: w > 900 ? Math.floor((w - 16) * 2 / 3) - 34 : w - 34, unitName, h: { esc, fmt, weekLabel, toEth, ethMonth: w => ethName(toEth(w)), ethWeek: w => ethWeekLabel(w) } });
   }
 
@@ -3917,7 +3928,14 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     if (!state.editUnit || state.editUnit === ALL) { const mu = myUnit(); if (mu) { state.editUnit = mu; store.set("wp-unit", mu); } }
     if (!isAppr() && state.editUnit && !myUnit() && me.role !== "executive" && me.role !== "leader") state.editUnit = null;
     subscribeRequests(); X.subscribe(); DM.subscribe(); PJ.subscribe(); CF.subscribe(); refreshMentions(); refreshRR(); if (["planning", "leader", "super_admin", "executive"].includes(me.role)) subscribeActivity();
-    { const st = store.get("wp-start"); if (st && st !== "dashboard" && !location.hash && document.querySelector(`nav.tabs button[data-tab="${st}"]`) && !(st === "people" && !isAppr())) setTimeout(() => goTab(st), 0); }
+    let back = null; try { back = JSON.parse(sessionStorage.getItem(SESS) || "null"); } catch (e) { back = null; }
+    if (back && typeof back === "object") {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(back.week || "")) state.week = back.week;
+      if (back.dash && typeof back.dash === "object") state.dash = { ...state.dash, type: back.dash.type || "", units: Array.isArray(back.dash.units) ? back.dash.units : [], period: back.dash.period || "week", range: Number(back.dash.range) || 8, category: back.dash.category || "", pop: false };
+      if (back.eth && back.eth.y && back.eth.m) state.eth = back.eth;
+    }
+    if (back && back.tab && back.tab !== "dashboard" && document.querySelector(`nav.tabs button[data-tab="${back.tab}"]`) && !(back.tab === "people" && !isAppr())) setTimeout(() => { goTab(back.tab); state.sessReady = true; render(); }, 0);
+    else { state.sessReady = true; if (!back) { const st = store.get("wp-start"); if (st && st !== "dashboard" && !location.hash && document.querySelector(`nav.tabs button[data-tab="${st}"]`) && !(st === "people" && !isAppr())) setTimeout(() => goTab(st), 0); } }
     window.addEventListener("offline", () => banner("You are offline. Changes will not save until the connection returns."));
     window.addEventListener("online", () => { bannerMsg = ""; subscribePlans(); render(); });
     db.collection("units").onSnapshot(snap => {

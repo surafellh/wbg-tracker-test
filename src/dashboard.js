@@ -174,7 +174,7 @@ export function renderDashboard(c) {
   const title = !nSel ? "Wagwago Business Group" : pActive ? esc(pActive.label) : nSel === 1 ? esc(c.unitName(sel[0])) : nSel + " units selected";
   const sub = per0 === "week" ? `Week of ${esc(weekLabel(c.week))} · ${esc(c.h.ethWeek(c.week))}` : per0 === "month" ? esc(c.h.ethMonth(c.week)) : `13 weeks to ${esc(fmt(c.week))}`;
   return `<div class="dh"><div>${single ? `<button class="lnk back" data-dgrp="all">← Whole group</button>` : ""}<h1>${title}</h1><p>${sub}</p></div>${filters}</div>
-    ${pTabs}${summary}${c.showKey === false ? "" : criticalStrip(c, criticalWatch(c, c.attUnit ? c.units.filter((u) => u.id === c.attUnit) : units), esc, fmt)}${kpis}
+    ${c.showLines === false ? "" : pTabs}${summary}${c.showKey === false || c.showWatch === false ? "" : criticalStrip(c, criticalWatch(c, c.attUnit ? c.units.filter((u) => u.id === c.attUnit) : units), esc, fmt)}${kpis}
     <div class="dgrid dgrid3"><div class="panel"><div class="panel-head"><h2>${single ? "Completion by department" : "Completion by unit"}</h2><span class="small muted">${single ? "Average % complete" : "Click a unit to drill in"}</span></div>${single ? deptBars : bullets}</div>
       <div class="panel"><div class="panel-head"><h2>Task status</h2><span class="small muted">${perLabel}</span></div><div class="pad">${donut}</div></div>
       <div class="panel"><div class="panel-head"><h2>Tasks done against planned</h2><span class="small muted">Last 8 weeks</span></div><div class="pad">${planned}</div></div></div>
