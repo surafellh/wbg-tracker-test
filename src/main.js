@@ -64,7 +64,8 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
   // Deputy CEOs (and their offices) get the dashboard split by reporting line; everyone else sees the group as one.
   const isDceo = () => !!me && (/dceo|deputy/i.test(me.title || "") || ["dceo", "d-ceo-strategy-and-transformation"].includes(me.unit || ""));
   // The key-activity strip, its blinking dot and the overdue pop-up are for the CEO, the DCEOs and chiefs, GMs and directors only.
-  const isWatcher = () => !!me && ["executive", "leader"].includes(me.role) && me.roleRaw !== "lea";
+  const WATCH_EXTRA = ["ataklti.n@wagwagoelectric.com"];   // people outside those roles who also get the key-activity watch
+  const isWatcher = () => !!me && ((["executive", "leader"].includes(me.role) && me.roleRaw !== "lea") || (realMe && WATCH_EXTRA.includes(String(realMe.email || "").toLowerCase())));
   // ---------- Plan view: one screen per reporting line, grouped by unit, only the activities at or above a weight ----------
   const pvOn = () => !!me && ["executive", "super_admin"].includes(me.role);   // Deputy CEOs and Group Strategy only
   function renderPview(){
