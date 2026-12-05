@@ -1799,7 +1799,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
         if (b && b.dataset.ignall) { list.forEach(x => x[3] && set.add(x[3])); cwMuteSave(set); close(); render(); return; }
         if (e.target === m || (b && b.dataset.got)) close();
       });
-      document.body.appendChild(m); m.querySelector("button").focus();
+      document.body.appendChild(m); (m.querySelector("[data-got]") || m.querySelector("button")).focus();
     } catch (e) {}
   }
   function growAll(){ document.querySelectorAll("#main textarea.grow").forEach(grow); }
