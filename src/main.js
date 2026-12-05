@@ -65,7 +65,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
   const isDceo = () => !!me && (/dceo|deputy/i.test(me.title || "") || ["dceo", "d-ceo-strategy-and-transformation"].includes(me.unit || ""));
   // The key-activity strip, its blinking dot and the overdue pop-up are for the CEO, the DCEOs and chiefs, GMs and directors only.
   const WATCH_EXTRA = ["ataklti.n@wagwagoelectric.com"];   // people outside those roles who also get the key-activity watch
-  const isWatcher = () => !!me && ((["executive", "leader"].includes(me.role) && me.roleRaw !== "lea") || (realMe && WATCH_EXTRA.includes(String(realMe.email || "").toLowerCase())));
+  const isWatcher = () => !!me && (["executive", "leader"].includes(me.role) || (realMe && WATCH_EXTRA.includes(String(realMe.email || "").toLowerCase())));
   // ---------- Plan view: one screen per reporting line, grouped by unit, only the activities at or above a weight ----------
   const pvOn = () => !!me && ["executive", "super_admin"].includes(me.role);   // Deputy CEOs and Group Strategy only
   function renderPview(){
@@ -1777,6 +1777,10 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     if (state.pendingPanel && (state.tab === "update" || state.tab === "plan")) { const pp = state.pendingPanel; state.pendingPanel = null; if (panelDraft(pp.u) && panelDraft(pp.u).tasks.some(x => x.id === pp.id)) { state.panel = { u: pp.u, id: pp.id }; renderPanel(); } }
     if (state.tab === "dashboard") { ensureDash(); setTimeout(cwPopup, 0); }
   }
+  // Ignored key activities (kept per person in this browser). A mute is for one activity and one due date, so it ends if the due date changes.
+  const muteKey = () => `wbg_cw_mute_${(me && (me.uid || me.email || me.name)) || "x"}`;
+  const cwMuted = () => { try { return new Set(JSON.parse(localStorage.getItem(muteKey()) || "[]")); } catch (e) { return new Set(); } };
+  const cwMuteSave = set => { try { localStorage.setItem(muteKey(), JSON.stringify([...set].slice(-500))); } catch (e) {} };
   // Once a day, when the dashboard opens for the CEO, a DCEO or planning, say which key activities are overdue.
   function cwPopup(){
     try {
@@ -1787,8 +1791,14 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
       if (seen === d.dataset.sig) return;
       let list = []; try { list = JSON.parse(d.dataset.list || "[]"); } catch (e) {}
       const m = document.createElement("div"); m.className = "cw-modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true");
-      m.innerHTML = `<div><h3>${d.dataset.over} key ${Number(d.dataset.over) === 1 ? "activity is" : "activities are"} overdue</h3><div class="small muted">These carry a high weight. The full list is on the dashboard.</div><ul>${list.map(x => `<li><b>${esc(x[1])}</b> <span class="muted">${esc(x[0])} · ${x[2]} day${x[2] === 1 ? "" : "s"} late</span></li>`).join("")}</ul><button class="btn" type="button">Got it</button></div>`;
-      m.addEventListener("click", e => { if (e.target === m || e.target.tagName === "BUTTON") { m.remove(); try { localStorage.setItem(key, d.dataset.sig); } catch (e2) {} } });
+      const close = () => { m.remove(); try { localStorage.setItem(key, d.dataset.sig); } catch (e2) {} };
+      m.innerHTML = `<div><h3>${d.dataset.over} key ${Number(d.dataset.over) === 1 ? "activity is" : "activities are"} overdue</h3><div class="small muted">These are high priority and carry a high weight. Ignore the ones already dealt with, or whose due date was not updated, to stop them showing.</div><ul>${list.map((x, i) => `<li data-i="${i}"><b>${esc(x[1])}</b> <span class="muted">${esc(x[0])} · ${x[2]} day${x[2] === 1 ? "" : "s"} late</span> <button class="btn small" type="button" data-ign="${i}">Ignore</button></li>`).join("")}</ul><div class="toolbar"><button class="btn" type="button" data-got="1">Got it</button><button class="btn" type="button" data-ignall="1">Ignore all</button></div></div>`;
+      m.addEventListener("click", e => {
+        const b = e.target.closest("button"), set = cwMuted();
+        if (b && b.dataset.ign !== undefined) { const x = list[Number(b.dataset.ign)]; if (x && x[3]) { set.add(x[3]); cwMuteSave(set); } b.closest("li").remove(); if (!m.querySelector("li")) { close(); render(); } return; }
+        if (b && b.dataset.ignall) { list.forEach(x => x[3] && set.add(x[3])); cwMuteSave(set); close(); render(); return; }
+        if (e.target === m || (b && b.dataset.got)) close();
+      });
       document.body.appendChild(m); m.querySelector("button").focus();
     } catch (e) {}
   }
@@ -1829,7 +1839,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     const w = ($("#main").clientWidth || 1000);
     const note = partial ? `<div class="slimnote">Loading the earlier weeks for the trends…</div>` : "";
     return note + renderDashboard({ monthWeeks: monthWeeks(state.eth, state.monthBasis), monthLabel: ethName(state.eth), weeks: dd.weeks, byWeek: by, byWeekAll: byAll, units: sortedUnits(), week: state.week, today: todayIso, filter: { ...state.dash, level: state.level },
-      alerts: attList, attScope: attScope ? unitName(attScope) : "", attUnit: attScope, showLines: isDceo(), showWatch: isWatcher(), showKey: !!me && canSeeWeight(rawRole()), pending: pendingFor().length, downloads, canUpdate: !!(me && !["executive"].includes(me.role)),
+      alerts: attList, attScope: attScope ? unitName(attScope) : "", attUnit: attScope, showLines: isDceo(), showWatch: isWatcher(), muted: cwMuted(), showKey: !!me && canSeeWeight(rawRole()), pending: pendingFor().length, downloads, canUpdate: !!(me && !["executive"].includes(me.role)),
       width: w > 900 ? Math.floor((w - 16) * 2 / 3) - 34 : w - 34, unitName, h: { esc, fmt, weekLabel, toEth, ethMonth: w => ethName(toEth(w)), ethWeek: w => ethWeekLabel(w) } });
   }
 
@@ -2243,6 +2253,9 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     if (t.dataset.dattall) { state.dash.attAll = !state.dash.attAll; render(); return; }
     if (t.dataset.dasks) { state.dash.asksAll = !state.dash.asksAll; render(); return; }
     if (t.dataset.dtbl) { state.dash.tbl = t.dataset.dtbl; render(); return; }
+    if (t.dataset.cwign) { const set = cwMuted(); set.add(t.dataset.cwign); cwMuteSave(set); render(); return; }
+    if (t.dataset.cwrestore) { const set = cwMuted(); set.delete(t.dataset.cwrestore); cwMuteSave(set); render(); return; }
+    if (t.dataset.cwshow) { state.dash.showIgn = !state.dash.showIgn; render(); return; }
     if (t.dataset.dper) { state.dash.period = t.dataset.dper; state.dash.range = t.dataset.dper === "quarter" ? 13 : 8; render(); ensureDash(); return; }
     if (t.id === "dPopBtn") { state.dash.pop = !state.dash.pop; render(); return; }
     if (t.dataset.dgrp) { const g = t.dataset.dgrp; state.dash.units = g === "all" ? [] : g.startsWith("rt:") ? state.units.filter(u => portfolioOf(u) === g.slice(3)).map(u => u.id) : state.units.filter(u => (u.type || "") === g).map(u => u.id); render(); return; }

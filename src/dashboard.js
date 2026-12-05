@@ -40,32 +40,35 @@ const heatBin = (v) => (v === null ? -1 : v < 20 ? 0 : v < 40 ? 1 : v < 60 ? 2 :
 // The latest state of each task across the weeks loaded. Every task still counts in performance; this list only keeps the DCEO's focus on the ones that weigh most.
 const dayN = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
 export function criticalWatch(c, units) {
-  const all = c.byWeekAll || c.byWeek, weeks = Object.keys(all).sort(), items = [], min = watchMin(); let marked = 0;
+  const all = c.byWeekAll || c.byWeek, weeks = Object.keys(all).sort(), items = [], ignored = [], min = watchMin(); let marked = 0;
   units.forEach((u) => {
     const latest = new Map();
     weeks.forEach((w) => (((all[w] || {})[u.id] || {}).tasks || []).forEach((t) => { if (t.kind !== "KPI / OKR") latest.set(t.ref || `${nk(t.title)}|${nk(t.dept)}`, { t, w }); }));
     const cur = [...latest.values()].filter(({ t }) => t.status !== "Closed"), wts = new Map(cur.map(({ t }, i) => [t, weightsOf(cur.map((x) => x.t))[i]]));
     cur.forEach(({ t, w }) => {
-      if (t.priority !== "High") return;   // only High priority activities are watched
+      if (t.priority !== "High" || ptsOf(t) < min) return;   // watched: High priority AND weighted at or above the level an admin sets
       marked++;
       if (t.status === "Done" || pctOf(t) >= 100) return;
       const days = t.due ? dayN(c.today, t.due) : null, over = days !== null && days < 0, soon = days !== null && days >= 0 && days <= 3, blocked = t.status === "Blocked";
-      if (over || soon || blocked) items.push({ u, t, w, days, over, soon, blocked });
+      if (over || soon || blocked) { const key = `${t.id}|${t.due || ""}`; (c.muted && c.muted.has(key) ? ignored : items).push({ u, t, w, days, over, soon, blocked, key }); }
     });
   });
   items.sort((a, b) => (b.over - a.over) || ((a.days ?? 99) - (b.days ?? 99)) || (b.blocked - a.blocked) || (ptsOf(b.t) - ptsOf(a.t)));
-  return { items, marked, over: items.filter((x) => x.over).length, min };
+  ignored.sort((a, b) => (a.days ?? 99) - (b.days ?? 99));
+  return { items, ignored, marked, over: items.filter((x) => x.over).length, min };
 }
 function criticalStrip(c, cw, esc, fmt) {
-  const lvl = "High priority";
+  const lvl = `High priority and weighted ${cw.min} or more of ${weightScale()}`;
   if (!cw.marked) return `<div class="crit-watch calm"><div class="cw-head"><span class="cw-dot ok"></span><h2>Key activities</h2><span class="small muted">No activity is ${lvl} yet.</span></div></div>`;
-  if (!cw.items.length) return `<div class="crit-watch calm"><div class="cw-head"><span class="cw-dot ok"></span><h2>Key activities</h2><span class="small muted">${cw.marked} ${cw.marked === 1 ? "activity is" : "activities are"} ${lvl}. None is overdue, due soon or blocked.</span></div></div>`;
+  const ign = (cw.ignored || []).length, ignBar = ign ? `<div class="small muted" style="padding:6px 14px">${ign} ignored · <button class="lnk" type="button" data-cwshow="1">${c.filter.showIgn ? "Hide them" : "Show them"}</button></div>` : "";
+  const ignRows = c.filter.showIgn ? (cw.ignored || []).map((x) => `<tr class="muted"><td><span class="cw-badge">ignored</span></td><td><b>${esc(x.t.title || "")}</b>${x.t.ref ? ` <span class="small muted">${esc(x.t.ref)}</span>` : ""}<div class="small muted">${esc(x.u.name)}${x.t.dept ? " · " + esc(x.t.dept) : ""}</div></td><td class="num"><b>${ptsOf(x.t)}</b></td><td class="small">${esc(x.t.owner || "–")}</td><td class="small">${x.t.due ? esc(fmt(x.t.due)) : "–"}</td><td><button class="btn small" type="button" data-cwrestore="${esc(x.key)}">Restore</button></td></tr>`).join("") : "";
+  if (!cw.items.length) return `<div class="crit-watch calm"><div class="cw-head"><span class="cw-dot ok"></span><h2>Key activities</h2><span class="small muted">${cw.marked} ${cw.marked === 1 ? "activity is" : "activities are"} ${lvl}. ${ign ? "Nothing needs action except what you ignored." : "None is overdue, due soon or blocked."}</span></div>${ignBar}${ignRows ? `<div class="scroll"><table class="dtbl"><tbody>${ignRows}</tbody></table></div>` : ""}</div>`;
   const when = (x) => x.over ? `<span class="cw-badge cw-over">${-x.days} day${x.days === -1 ? "" : "s"} overdue</span>` : x.soon ? `<span class="cw-badge cw-soon">${x.days === 0 ? "due today" : "due in " + x.days + " day" + (x.days === 1 ? "" : "s")}</span>` : `<span class="cw-badge cw-soon">blocked</span>`;
-  const rows = cw.items.slice(0, 12).map((x) => `<tr><td>${when(x)}</td><td><b>${esc(x.t.title || "")}</b>${x.t.ref ? ` <span class="small muted">${esc(x.t.ref)}</span>` : ""}<div class="small muted">${esc(x.u.name)}${x.t.dept ? " · " + esc(x.t.dept) : ""}</div></td><td class="num"><b>${ptsOf(x.t)}</b><span class="small muted"> of ${weightScale()}</span></td><td class="small">${esc(x.t.owner || "–")}</td><td class="small">${x.t.due ? esc(fmt(x.t.due)) : "–"}</td><td class="small">${esc(x.t.status || "No status")}${x.t.status === "Blocked" ? "" : typeof x.t.pct === "number" ? " · " + x.t.pct + "%" : ""}</td></tr>`).join("");
+  const rows = cw.items.slice(0, 12).map((x) => `<tr><td>${when(x)}</td><td><b>${esc(x.t.title || "")}</b>${x.t.ref ? ` <span class="small muted">${esc(x.t.ref)}</span>` : ""}<div class="small muted">${esc(x.u.name)}${x.t.dept ? " · " + esc(x.t.dept) : ""}</div></td><td class="num"><b>${ptsOf(x.t)}</b><span class="small muted"> of ${weightScale()}</span></td><td class="small">${esc(x.t.owner || "–")}</td><td class="small">${x.t.due ? esc(fmt(x.t.due)) : "–"}</td><td class="small">${esc(x.t.status || "No status")}${x.t.status === "Blocked" ? "" : typeof x.t.pct === "number" ? " · " + x.t.pct + "%" : ""}</td><td><button class="btn small" type="button" data-cwign="${esc(x.key)}" title="Stop flagging this activity. It comes back if its due date changes.">Ignore</button></td></tr>`).join("");
   const sig = cw.items.filter((x) => x.over).map((x) => x.t.id).sort().join(",");
-  return `<div class="crit-watch ${cw.over ? "is-over" : "is-soon"}" role="region" aria-label="Key activities needing action"><div class="cw-head"><span class="cw-dot"></span><h2>Key activities</h2><span class="cw-count">${cw.items.length} need${cw.items.length === 1 ? "s" : ""} action${cw.over ? " · <b>" + cw.over + " overdue</b>" : ""}</span><span class="small muted">High priority only</span></div>
-    <div class="scroll"><table class="dtbl"><thead><tr><th>Status</th><th>Activity</th><th>Weight</th><th>Owner</th><th>Due</th><th>Progress</th></tr></thead><tbody>${rows}</tbody></table></div>${cw.items.length > 12 ? `<div class="small muted" style="padding:6px 14px">+ ${cw.items.length - 12} more</div>` : ""}
-    <span id="cwData" hidden data-over="${cw.over}" data-sig="${esc(sig)}" data-list="${esc(JSON.stringify(cw.items.filter((x) => x.over).slice(0, 8).map((x) => [x.u.name, x.t.title || "", -x.days])))}"></span></div>`;
+  return `<div class="crit-watch ${cw.over ? "is-over" : "is-soon"}" role="region" aria-label="Key activities needing action"><div class="cw-head"><span class="cw-dot"></span><h2>Key activities</h2><span class="cw-count">${cw.items.length} need${cw.items.length === 1 ? "s" : ""} action${cw.over ? " · <b>" + cw.over + " overdue</b>" : ""}</span><span class="small muted">${esc(lvl)}</span></div>
+    <div class="scroll"><table class="dtbl"><thead><tr><th>Status</th><th>Activity</th><th>Weight</th><th>Owner</th><th>Due</th><th>Progress</th><th></th></tr></thead><tbody>${rows}${ignRows}</tbody></table></div>${ignBar}${cw.items.length > 12 ? `<div class="small muted" style="padding:6px 14px">+ ${cw.items.length - 12} more</div>` : ""}
+    <span id="cwData" hidden data-over="${cw.over}" data-sig="${esc(sig)}" data-list="${esc(JSON.stringify(cw.items.filter((x) => x.over).slice(0, 8).map((x) => [x.u.name, x.t.title || "", -x.days, x.key])))}"></span></div>`;
 }
 
 export function renderDashboard(c) {
