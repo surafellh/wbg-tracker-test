@@ -1124,6 +1124,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
       wChip(u, t), goalChip(u, t),
       t.owner ? `<span class="who" title="Owner">${esc(t.owner)}</span>` : "",
       hasTgt(t) ? `<span class="pill s-none" title="Actual against target">${esc(String(t.actual ?? 0))} / ${esc(String(t.target))} ${esc(t.measure || "")}</span>` : "",
+      (isFn(u) && t.forUnit && t.forUnit !== "internal") ? `<span class="pill ${t.acc === "Accepted" ? "s-done" : t.acc === "Not accepted" ? "s-bad" : "s-none"}" title="Done for ${esc(unitName(t.forUnit))}">${esc(unitName(t.forUnit))}${t.acc === "Accepted" ? " ✓" : ""}</span>` : "",
       (t.depUnit || t.dep) ? `<span class="mi" title="Depends on ${esc(depText(t))}">${ico(IC.link)}</span>` : "",
       t.notes ? `<span class="mi" title="${esc(t.notes)}">${ico(IC.note)}</span>` : "",
       nEv ? `<span class="mi" title="${nEv} file${nEv === 1 ? "" : "s"} attached">${ico(IC.clip)}${nEv}</span>` : "",
@@ -1154,6 +1155,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
       <td class="c-pri" data-l="Priority">${priC}</td>
       <td class="c-status" data-l="Status">${stC}${stExtra}${doneTxt}</td>
       <td class="c-pct" data-l="Progress">${pcC}${baseOf(t) ? `<div class="small muted pc-of">of the ${100 - baseOf(t)}% left</div>` : ""}</td>
+      ${accCol() ? accCell(u, t, ed) : ""}
       <td class="c-act"><div class="task-side">${act}</div></td>
     </tr>`;
   }
@@ -1218,7 +1220,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
       <div class="sc-bars"><div class="stk">${seg("done", "var(--good)", "Done")}${seg("prog", "var(--bar)", "In progress")}${seg("blk", "var(--bad)", "Blocked or delayed")}${seg("ns", "var(--track)", "Not started")}</div>
       <div class="leg"><span><i class="sw" style="background:var(--good)"></i>Done ${c.done}</span><span><i class="sw" style="background:var(--bar)"></i>In progress ${c.prog}</span><span><i class="sw" style="background:var(--bad)"></i>Blocked ${c.blk}</span><span><i class="sw" style="background:var(--track)"></i>Not started ${c.ns}</span>${sc.closed ? `<span title="Closed tasks are not counted in the score"><i class="sw" style="background:var(--line)"></i>Closed ${sc.closed}</span>` : ""}</div></div></section></div>`;
   }
-  const editHeadOld = () => `<thead><tr>${th("edit","title","Task")}${th("edit","due","Due")}${th("edit","dept","Department")}${th("edit","priority","Priority")}${th("edit","status","Status")}${th("edit","pct","Progress")}<th class="c-act"></th></tr></thead>`;
+  const editHeadOld = () => `<thead><tr>${th("edit","title","Task")}${th("edit","due","Due")}${th("edit","dept","Department")}${th("edit","priority","Priority")}${th("edit","status","Status")}${th("edit","pct","Progress")}${accCol() ? "<th>Done for · accepted by</th>" : ""}<th class="c-act"></th></tr></thead>`;
   const editHead = () => {
     if (state.tab === "plan") return `<thead><tr>${th("edit","title","Task or product")}${th("edit","category","Category")}${th("edit","due","Due")}${th("edit","dept","Department")}${th("edit","priority","Priority")}${th("edit","target","Target")}<th class="c-act"></th></tr></thead>`;
     if (pf().kind === "fin") return `<thead><tr>${th("edit","title","Product")}${th("edit","target","Target")}<th>Actual</th>${th("edit","pct","Performance")}<th class="c-act"></th></tr></thead>`;
@@ -1279,7 +1281,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
 
   // ---------- accountability: who changed what ----------
   const FIELDS = ["title","dept","owner","due","priority","status","pct","notes","kind","outcome","depUnit","dep","category","target","measure","actual","lower","parent","weight","pts"];
-  const FLAB = { pts:"Weight points", ref:"Reference", parent:"Part of", weight:"Weight", category:"Category", target:"Target", measure:"Target unit", actual:"Actual", lower:"Lower is better", title:"Task", dept:"Department", owner:"Owner", due:"Due", priority:"Priority", status:"Status", pct:"%", notes:"Notes", kind:"Type", outcome:"Expected outcome", prevStatus:"Previous status", prevPct:"Previous %", completedAt:"Completed on", depUnit:"Depends on", dep:"Dependency", ev:"Evidence", carried:"Carried", carriedCount:"Weeks carried", blockedSince:"Blocked since" };
+  const FLAB = { pts:"Weight points", ref:"Reference", parent:"Part of", weight:"Weight", category:"Category", target:"Target", measure:"Target unit", actual:"Actual", lower:"Lower is better", title:"Task", dept:"Department", owner:"Owner", due:"Due", priority:"Priority", status:"Status", pct:"%", notes:"Notes", kind:"Type", outcome:"Expected outcome", prevStatus:"Previous status", prevPct:"Previous %", completedAt:"Completed on", depUnit:"Depends on", dep:"Dependency", ev:"Evidence", carried:"Carried", carriedCount:"Weeks carried", blockedSince:"Blocked since", forUnit:"Done for", acc:"Accepted?", accBy:"Accepted by", accAt:"Accepted on" };
   const showV = v => (v === null || v === undefined || v === "") ? "–" : String(v);
   // Requests (approvals) are shared state: everyone sees pending ones; approvers act on them.
   let unsubReq = null;
@@ -1594,12 +1596,12 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
         const f = pf(), filtered = f.q || f.pri || f.st || f.dep;
         if ((filtered || fin) && !vis.length) return "";
         const rows = vis.map(r => taskRowHtml(u.id, d.tasks[r.i], r.i, r.ind)).join("");
-        return `<tbody><tr class="group-row"><td colspan="7"><div class="toolbar" style="justify-content:space-between">
+        return `<tbody><tr class="group-row"><td colspan="${COLS()}"><div class="toolbar" style="justify-content:space-between">
             <div><b>${esc(u.name)}</b> <span class="tag">${esc(u.type||"")}</span> <span class="small muted">${s.total} tasks · ${s.done} done${state.dirtyUnits.has(u.id) ? " · <b style='color:var(--accent)'>edited</b>" : ""}</span></div>
             ${canEdit(u.id) ? `<button class="btn small" data-add-unit="${esc(u.id)}">${ico(IC.plus)}Add task</button>` : ""}</div>${ownerDatalist(u.id)}</td></tr>
-          ${rows || `<tr><td colspan="7" class="small muted">${fin ? "No financial lines yet." : "No tasks entered yet."}</td></tr>`}${fin && vis.length ? finTotal(vis.map(r => d.tasks[r.i])) : ""}</tbody>`;
+          ${rows || `<tr><td colspan="${COLS()}" class="small muted">${fin ? "No financial lines yet." : "No tasks entered yet."}</td></tr>`}${fin && vis.length ? finTotal(vis.map(r => d.tasks[r.i])) : ""}</tbody>`;
       }).join("");
-      return `${topRow}${planMode ? "" : scoreCard(allTasks)}<div class="panel">${bar1}${planFilterBar(deptList, shown, allTasks.length)}${warn}${can ? "" : `<div class="banner info" style="margin:12px 16px 0">All units is view-only, except your own unit's rows. Group Strategy approvers can edit every unit here.</div>`}
+      return `${topRow}${accStrip()}${planMode ? "" : scoreCard(allTasks)}<div class="panel">${bar1}${planFilterBar(deptList, shown, allTasks.length)}${warn}${can ? "" : `<div class="banner info" style="margin:12px 16px 0">All units is view-only, except your own unit's rows. Group Strategy approvers can edit every unit here.</div>`}
         ${shown || !groups ? `<div class="scroll edit-scroll"><table class="edit-table">${editHead()}${groups}</table></div>` : noMatch}
         <div class="banner info" style="margin:12px 16px">To edit a unit's key results, blockers and asks, or its departments and staff lists, choose that unit on its own.</div>
         ${saveBar("Showing every unit's plan for this week")}</div>`;
@@ -1620,7 +1622,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     const deptList = [...new Set([...(u.departments || []), ...d.tasks.map(t => t.dept).filter(Boolean)])].sort();
     const vis = visibleRows(d.tasks);
     const prog = us.total ? ` · ${us.done} done · ${us.avg}% overall` : "";
-    return `${lead}${topRow}${planMode ? remBox && `<div class="pstrip">${remBox}</div>` : scoreCard(d.tasks, remBox)}<div class="panel">${bar1}${planFilterBar(deptList, vis.length, d.tasks.length, prog)}${state.showLists && ed && canLead(state.editUnit) ? renderLists() : ""}${access}${warn}${requestsPanel(state.editUnit)}${ed ? carryBanner() : ""}${listHint}
+    return `${lead}${topRow}${accStrip()}${planMode ? remBox && `<div class="pstrip">${remBox}</div>` : scoreCard(d.tasks, remBox)}<div class="panel">${bar1}${planFilterBar(deptList, vis.length, d.tasks.length, prog)}${state.showLists && ed && canLead(state.editUnit) ? renderLists() : ""}${access}${warn}${requestsPanel(state.editUnit)}${ed ? carryBanner() : ""}${listHint}
       ${ownerDatalist(state.editUnit)}${d.tasks.length ? (vis.length ? `<div class="scroll edit-scroll"><table class="edit-table">${editHead()}<tbody>${vis.map(r => taskRowHtml(state.editUnit, d.tasks[r.i], r.i, r.ind)).join("")}${fin ? finTotal(vis.map(r => d.tasks[r.i])) : ""}</tbody></table></div>` : (fin && !pf().q && !pf().pri && !pf().st && !pf().dep ? `<div class="empty"><b>No financial lines yet</b>Add revenue lines in Next plan or Monthly plan with the category Financial, and they appear here to fill in the actual.</div>` : noMatch)) : `<div class="empty"><b>No tasks yet for ${esc(unitName(state.editUnit))}</b>${ed ? "Add this week's tasks, or bring forward unfinished ones." : "Nothing entered for this week."}</div>`}
       ${planMode ? "" : `<div class="reports">
         <div><label for="f-wins">Key results this week</label><textarea id="f-wins" data-r="wins" placeholder="What was achieved" ${rdis}>${esc(d.wins)}</textarea></div>
@@ -2459,6 +2461,9 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     if (f==="pts") { const w = Math.round(Number(el.value)); if (isFinite(w) && w > 1) task.pts = Math.min(w, weightScale()); else delete task.pts; return true; }
     if (f==="weight") { const w = Number(el.value); task.weight = isFinite(w) && w > 0 ? w : 1; return false; }
     if (f==="parent") { task.parent = el.value; return true; }
+    if (f==="forUnit") { task.forUnit = el.value; if (!el.value || el.value === "internal") { task.acc = ""; task.accBy = ""; task.accAt = ""; } return true; }
+    if (f==="acc") { task.acc = el.value; task.accAt = el.value ? todayIso : ""; return true; }
+    if (f==="accBy") { task.accBy = el.value.trim(); if (task.accBy && !task.acc) { task.acc = "Accepted"; task.accAt = todayIso; return true; } return false; }
     task[f] = el.value;
     if (f==="status") { statusSideEffects(task); return true; }
     return false;
@@ -2655,6 +2660,10 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
         <div class="pf"><span class="small muted">Evidence</span>
           ${ev || '<div class="small muted">No files attached.</div>'}
           ${ed ? `<div><label class="btn small ev-add">📎 Attach<input type="file" multiple accept="${EVIDENCE.accept}" id="pnFile" hidden></label></div>` : ""}</div>
+        ${isFn(u) ? `<div class="pf acc-box"><span class="small muted">Support work: who it was for and whether they accepted it</span><div class="pgrid2">
+          ${fld("Done for", `<select id="p-for" data-pf="forUnit" ${dis}>${accOpts(u, t.forUnit || "")}</select>`)}
+          ${t.forUnit && t.forUnit !== "internal" ? `${fld("Accepted?", `<select id="p-acc" data-pf="acc" ${dis}><option value="">Waiting</option><option ${sel(t.acc === "Accepted")}>Accepted</option><option ${sel(t.acc === "Not accepted")}>Not accepted</option></select>`)}${fld("Accepted by", `<input type="text" id="p-accby" data-pf="accBy" value="${esc(t.accBy || "")}" placeholder="Name of the person in that unit" maxlength="60" ${dis}>`)}` : ""}
+        </div></div>` : ""}
         ${fld("Note", `<textarea class="grow" rows="2" id="p-notes" data-pf="notes" placeholder="One line on where it stands" ${dis}>${esc(t.notes || "")}</textarea>`)}
         <details class="more-d" data-pd="more" ${pnState.more ? "open" : ""}><summary>More details <span class="small muted">outcome, owner, due date, type, links</span></summary>
           <div class="d-in">
@@ -3034,6 +3043,41 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
   const libsReady = kind => { if (kind==="pdf" && !window.jspdf) { toast("The PDF tool did not load. Reload the page and try again."); return false; } if (kind==="xlsx" && !window.XLSX) { toast("The Excel tool did not load. Reload the page and try again."); return false; } return !!downloads; };
   const titleOut = t => (t.title || "") + (t.outcome ? `\nOutcome: ${t.outcome}` : "");
   const depText = t => [t.depUnit ? unitName(t.depUnit) : "", t.dep || ""].filter(Boolean).join(": ");
+  // ----- support work of Corporate functions: who it was done for, and whether that unit accepted it -----
+  const isFn = id => ((unitOf(id) || {}).type === "Corporate function");
+  const doneT = t => t.status === "Done" || (typeof t.pct === "number" && t.pct >= 100);
+  const accCol = () => state.tab !== "plan" && pf().kind !== "fin" && (isAll() || (state.editUnit && isFn(state.editUnit)));
+  const COLS = () => accCol() ? 8 : 7;
+  // Acceptance rate = accepted / completed activities done for a unit. Work with no unit named is counted apart.
+  const accStats = tasks => {
+    const own = (tasks || []).filter(t => t && t.title && t.kind !== "KPI / OKR");
+    const sup = own.filter(t => t.forUnit && t.forUnit !== "internal"), done = sup.filter(doneT);
+    const ok = done.filter(t => t.acc === "Accepted").length, no = done.filter(t => t.acc === "Not accepted").length, wait = done.length - ok - no;
+    return { all: own.length, sup: sup.length, done: done.length, ok, no, wait, unnamed: own.filter(t => !t.forUnit).length, rate: done.length ? Math.round(ok / done.length * 100) : null };
+  };
+  const accOpts = (u, cur) => `<option value="">Not set</option><option value="internal" ${sel(cur === "internal")}>Internal (no unit)</option>${sortedUnits().filter(x => x.id !== u).map(x => `<option value="${esc(x.id)}" ${sel(x.id === cur)}>${esc(x.name)}</option>`).join("")}`;
+  function accCell(u, t, ed){
+    if (!isFn(u)) return `<td class="c-acc" data-l="Done for"></td>`;
+    const forTxt = t.forUnit === "internal" ? "Internal" : t.forUnit ? esc(unitName(t.forUnit)) : "";
+    if (!ed) return `<td class="c-acc" data-l="Done for">${forTxt ? `<b>${forTxt}</b>` : '<span class="muted">–</span>'}${t.acc ? `<div class="small">${t.acc === "Accepted" ? "Accepted" : "Not accepted"}${t.accBy ? " by " + esc(t.accBy) : ""}${t.accAt ? " · " + esc(fmt(t.accAt)) : ""}</div>` : (t.forUnit && t.forUnit !== "internal" && doneT(t) ? '<div class="small muted">Waiting for acceptance</div>' : "")}</td>`;
+    const sup = t.forUnit && t.forUnit !== "internal";
+    return `<td class="c-acc" data-l="Done for"><select id="t-for-${t.id}" data-f="forUnit" aria-label="Done for which unit">${accOpts(u, t.forUnit || "")}</select>${sup ? `<select id="t-acc-${t.id}" data-f="acc" aria-label="Accepted?"><option value="">Waiting</option><option ${sel(t.acc === "Accepted")}>Accepted</option><option ${sel(t.acc === "Not accepted")}>Not accepted</option></select><input type="text" id="t-accby-${t.id}" data-f="accBy" value="${esc(t.accBy || "")}" placeholder="Accepted by (name)" aria-label="Accepted by" maxlength="60">` : ""}</td>`;
+  }
+  const rateBar = r => `<span class="acc-rate ${r === null ? "" : r >= 80 ? "good" : r >= 50 ? "mid" : "low"}">${r === null ? "–" : r + "%"}</span>`;
+  function accStrip(){
+    if (!state.draft && !state.allDrafts) return "";
+    const tip = "Accepted ÷ completed activities done for a unit. Activities with no unit named, or marked Internal, are not counted.";
+    if (isAll()) {
+      const rows = sortedUnits().filter(u => u.type === "Corporate function").map(u => ({ u, s: accStats((state.allDrafts && state.allDrafts[u.id] || emptyPlan(u.id)).tasks) })).filter(r => r.s.all);
+      if (!rows.length) return "";
+      const tot = accStats(rows.flatMap(r => (state.allDrafts[r.u.id] || emptyPlan(r.u.id)).tasks.map(t => t)));
+      return `<div class="panel acc-strip"><div class="toolbar"><b>Acceptance of support work</b><span class="small muted">${esc(tip)}</span></div><div class="scroll"><table class="dtbl"><thead><tr><th>Function</th><th>Done for a unit</th><th>Completed</th><th>Accepted</th><th>Waiting</th><th>Not accepted</th><th>No unit named</th><th>Acceptance rate</th></tr></thead><tbody>${rows.map(({ u, s }) => `<tr><td><b>${esc(u.name)}</b></td><td class="num">${s.sup}</td><td class="num">${s.done}</td><td class="num">${s.ok}</td><td class="num">${s.wait}</td><td class="num">${s.no}</td><td class="num">${s.unnamed}</td><td>${rateBar(s.rate)}</td></tr>`).join("")}<tr style="font-weight:600"><td>All functions</td><td class="num">${tot.sup}</td><td class="num">${tot.done}</td><td class="num">${tot.ok}</td><td class="num">${tot.wait}</td><td class="num">${tot.no}</td><td class="num">${tot.unnamed}</td><td>${rateBar(tot.rate)}</td></tr></tbody></table></div></div>`;
+    }
+    if (!state.editUnit || !isFn(state.editUnit) || !state.draft) return "";
+    const s = accStats(state.draft.tasks);
+    const bits = [`<b>${s.ok}</b> accepted`, `<b>${s.wait}</b> waiting`, `<b>${s.no}</b> not accepted`].join(" · ");
+    return `<div class="panel acc-strip"><div class="toolbar"><b>Acceptance of support work</b>${rateBar(s.rate)}<span class="small">${s.done ? `of ${s.done} completed ${s.done === 1 ? "activity" : "activities"} done for a unit: ${bits}` : "No completed activity done for a unit yet."}</span>${s.unnamed ? `<span class="small" style="color:var(--bad)">${s.unnamed} ${s.unnamed === 1 ? "activity has" : "activities have"} no unit named</span>` : ""}<span class="small muted">${esc(tip)}</span></div></div>`;
+  }
   const taskRow = (t,i) => [i+1, titleOut(t), t.dept||"", t.owner||"", fmt(t.due), t.priority||"", t.prevStatus||"", t.status||"No status", typeof t.pct==="number" ? t.pct+"%" : "", fmt(t.completedAt||""), [t.notes||"", depText(t) && "Depends on " + depText(t), (t.ev||[]).length ? `${t.ev.length} evidence file(s)` : ""].filter(Boolean).join("\n")];
   // PDF: every field of a task, in its own labelled column (landscape A4)
   const tgtTxt = t => { const [tg, m, ac, pc] = tgtCols(t); if (tg === "" && ac === "") return ""; const n = v => v === "" ? "–" : Number(v).toLocaleString("en-US"); return `${n(ac === "" ? 0 : ac)} / ${n(tg)}${m ? " " + m : ""}${pc !== "" ? `\n(${Math.round(pc * 100)}%)` : ""}`; };
