@@ -81,7 +81,7 @@ export function renderDashboard(c) {
   let cur = series.find((s) => s.w === c.week) || series[series.length - 1];
   const prev = per0 === "week" ? series[series.indexOf(cur) - 1] : null;
   const winWeeks = per0 === "week" ? [c.week] : per0 === "quarter" ? c.weeks : (c.monthWeeks ? c.monthWeeks.filter((w) => c.byWeek[w]) : c.weeks.filter((w) => { const a = c.h.toEth(w), b = c.h.toEth(c.week); return a.y === b.y && a.m === b.m; }));
-  const key = (t) => `${nk(t.title)}|${nk(t.dept)}`, byU = {}, winTasks = [];   // the same task key as the monthly report: title and department
+  const key = (t) => (t.ref ? `ref:${String(t.ref).trim().toLowerCase()}` : `td:${nk(t.title)}|${nk(t.dept)}`), byU = {}, winTasks = [];   // the same task key as the monthly report: task code, else title and department
   
   units.forEach((u) => { const m = new Map(); let last = null; winWeeks.forEach((w) => { const p = (c.byWeek[w] || {})[u.id]; if (!p) return; last = p; real(p).forEach((t) => m.set(key(t), t)); }); if (last) { byU[u.id] = { ...last, tasks: [...m.values()] }; m.forEach((t) => winTasks.push({ ...t, _u: u })); } });
   const byUAll = {};   // every unit's plan for the same window, for the portfolio summary
