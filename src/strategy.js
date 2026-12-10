@@ -29,6 +29,8 @@ export const pillarOf = id => { if (/^P[1-7]$/.test(id || "")) return id; const 
 // Units that link activities to the strategy. Block 1: the Group Strategy Office. Later blocks add all functions, then business units.
 export const STRATEGY_UNITS = ["group-strategy-office", "cto", "hrm", "group-ia-ba", "corporate-marketing", "pmo", "csco"];
 export const strategyOn = u => STRATEGY_UNITS.includes(u);
+// The monthly strategy review covers every unit that reports (the DCEO follow-up plan only mirrors business-unit tasks)
+export const strategyReviewOn = u => !!u && u !== "dceo";
 
 // Group Strategy Office (CSO) objectives per pillar, from "Strategy Alignment to the Seven Pillars". The CSO links its activities to these.
 export const CSO_OBJ = [
