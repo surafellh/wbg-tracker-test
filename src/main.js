@@ -53,7 +53,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     confirmDelete: null,
     names: {}, activity: [], actLoaded: false, actErr: "", actFilter: { unit: "", who: "", action: "" }, actTab: "log", actWeek: "",
     imp: null, impUnit: "", impPrefill: false, impDefaultUnit: "", importing: false,
-    monthBasis: "end", monthView: "tasks", monthByDept: false, monthData: null, monthLoading: false, monthKey: "",
+    monthBasis: "end", monthView: "tasks", mt: { unit: "", key: "", pri: "", q: "" }, monthByDept: false, monthData: null, monthLoading: false, monthKey: "",
   };
   let db = null, api = null, downloads = null, myId = null, isOwner = false, me = null, dataMode = "", realMe = null, viewAs = null;
   // The signed-in person (from the database). The database checks every save again.
@@ -855,6 +855,25 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     else if (a === "del") { sx.items.splice(Number(b.dataset.i), 1); sx.dirty = true; render(); }
     else if (a === "add") { sx.items.push({ id: "n" + Date.now(), name: "New activity", pillar: b.dataset.p, w: 5, pct: 0, done: false, summary: "", tasks: [] }); sx.dirty = true; render(); }
   }
+  // ---------- the month's task list, at the bottom of the Monthly report ----------
+  const MT_KEYS = { "": "All tasks", done: "Done", prog: "In progress", ns: "Not started / no status", blk: "Blocked / delayed", high: "High priority" };
+  function monthTaskList(){
+    const m = state.mt, q = m.q.trim().toLowerCase(), st = { done: ["Done"], prog: ["In progress"], ns: ["Not started", ""], blk: ["Blocked", "Delayed"] };
+    return (monthStats() || []).flatMap(r => r.tasks.map(t => ({ ...t, unit: r.u.id, unitName: r.u.name })))
+      .filter(t => (!m.unit || t.unit === m.unit) && (!st[m.key] || st[m.key].includes(t.status || "")) && (m.key !== "high" || t.priority === "High") && (!m.pri || t.priority === m.pri)
+        && (!q || `${t.ref || ""} ${t.title} ${t.dept || ""} ${t.owner} ${t.notes}`.toLowerCase().includes(q)));
+  }
+  function monthTaskPanel(){
+    const m = state.mt, list = sortedBy(monthTaskList(), "mt"), shown = list.slice(0, 400);
+    return `<div class="panel" id="monthTasks" style="margin-top:16px"><div class="panel-head"><div><h2>Tasks in ${esc(ethName(state.eth))}</h2><div class="small muted">Each task once, at its latest status. Select a number above to filter this list.</div></div>
+      <div class="toolbar"><span class="small muted">${list.length} tasks</span><button class="btn primary" id="mRdl2" type="button">Download…</button></div></div>
+      <div class="toolbar" style="padding:0 16px 12px;flex-wrap:wrap">
+        <select id="mtUnit" aria-label="Unit"><option value="">All units</option>${sortedUnits().map(u => `<option value="${esc(u.id)}" ${m.unit === u.id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select>
+        <select id="mtKey" aria-label="Status">${Object.entries(MT_KEYS).map(([k, l]) => `<option value="${k}" ${m.key === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <select id="mtPri" aria-label="Priority"><option value="">All priorities</option>${PRIORITIES.map(p => `<option ${m.pri === p ? "selected" : ""}>${p}</option>`).join("")}</select>
+        <input type="text" id="mtQ" placeholder="Search by reference, task, department or owner" value="${esc(m.q)}" aria-label="Search"></div>
+      ${list.length ? `<div class="scroll"><table><thead><tr>${readHead("mt")}</tr></thead><tbody>${shown.map(t => readRow(t)).join("")}</tbody></table></div>${list.length > shown.length ? `<div class="small muted" style="padding:10px 16px">Showing the first ${shown.length} of ${list.length}. Narrow the filters or use Download… for the full list.</div>` : ""}` : `<div class="empty"><b>No tasks match</b>Change the filters.</div>`}</div>`;
+  }
   function renderMonthly(){
     const e = state.eth, rng = ethMonthRange(e);
     const head = `<div class="panel-head"><div class="toolbar"><h2>${esc(ethName(e))}</h2><span class="muted small">${esc(fmt(rng.start))} – ${esc(fmt(rng.end))} ${parse(rng.end).getFullYear()}</span>
@@ -884,7 +903,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     return `${stats}<div class="panel" style="margin-bottom:16px">${head}
       <div class="scroll"><table><thead><tr><th>Unit</th><th>Weeks reported</th><th>Distinct tasks</th><th>Done</th><th>In progress</th><th>Not started / no status</th><th>Blocked / delayed</th><th>High done</th><th>Avg. complete</th></tr></thead><tbody>${rows}${line("All units", totS, false, "", `${tot.rep} / ${st.length} units`, 0)}</tbody></table></div>
       <div class="small muted" style="padding:10px 16px">Select any number to open the tasks behind it. A task that appears in several weeks counts once, at its latest status. KPI / OKR lines are listed separately and are not counted as tasks.</div></div>
-    <div class="panel"><div class="panel-head"><h2>Weekly reports in the month</h2><span class="muted small">Key results, blockers and asks, in week order</span></div><div class="asks">${reports || `<div class="empty" style="padding:20px 0"><b>No weekly reports entered</b>Units add key results, blockers and asks when they update a plan.</div>`}</div></div>`;
+    <div class="panel"><div class="panel-head"><h2>Weekly reports in the month</h2><span class="muted small">Key results, blockers and asks, in week order</span></div><div class="asks">${reports || `<div class="empty" style="padding:20px 0"><b>No weekly reports entered</b>Units add key results, blockers and asks when they update a plan.</div>`}</div></div>${monthTaskPanel()}`;
   }
   const monthFile = () => `${ETH_M[state.eth.m - 1]} ${state.eth.y}`;
   async function exportMonthXlsx(){
@@ -2329,7 +2348,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     else if (t.dataset.chip) { const k = t.dataset.chip, f = state.filter; if (k==="statuses") { f.statuses = []; f.status = ""; } else if (k==="period") f.period = "week"; else f[k] = ""; render(); }
     else if (t.id==="tglAll") {}
     else if (t.id==="mRefresh") loadMonth();
-    else if (t.id==="mRdl") openRdl(true);
+    else if (t.id==="mRdl" || t.id==="mRdl2") openRdl(true);
     else if (t.id==="mPdf") exportMonthPdf();
     else if (t.id==="mXlsx") exportMonthXlsx();
     else if (t.id==="printBtn") window.print();
@@ -2368,6 +2387,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
       if (again) render(); else if (tr.dataset.fin) refreshFin(tr, task);
     } else if (el.dataset.r) { state.draft[el.dataset.r] = el.value; state.dirtyUnits.add(state.editUnit); markDirty(); }
     else if (el.id==="fQ") { state.filter.q = el.value; render(); }
+    else if (el.id==="mtQ") { state.mt.q = el.value; render(); }
     else if (el.id==="pfQ") { pf().q = el.value; render(); }
     else if (el.id==="ovQ") { state.ov.q = el.value; render(); }
     else if (el.dataset.reqNote) { state.reqNotes[el.dataset.reqNote] = el.value; }
@@ -2410,6 +2430,9 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     }
     if (el.id === "inv-role") { $("#inv-title").hidden = el.value !== "executive"; return; }
     if (el.id === "inv-unit") { $("#inv-dept").innerHTML = DEPT_OPTS(el.value, []); return; }
+    if (el.id==="mtUnit") { state.mt.unit = el.value; render(); return; }
+    if (el.id==="mtKey") { state.mt.key = el.value; render(); return; }
+    if (el.id==="mtPri") { state.mt.pri = el.value; render(); return; }
     if (el.id==="unitPick") {
       if (state.dirty) { el.value = state.editUnit || ""; toast("Save or discard your changes first"); return; }
       if (state.tab === "mplan" && state.mp.dirty) { const v = el.value; el.value = state.editUnit || ""; mpGuard("Changing the unit", () => { state.mp.key = ""; openUnit(v, true); }); return; }
@@ -3492,11 +3515,9 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
   }
 
   function drill(spec){
-    const [uId, kind] = spec.split("|"), f = newFilter(); f.period = "month"; f.from = "monthly"; f.unit = uId; f.group = true;
-    const map = { done: ["Done"], prog: ["In progress"], ns: ["Not started", ""], blk: ["Blocked", "Delayed"] };
-    if (map[kind]) f.statuses = map[kind];
-    if (kind === "high") { f.priority = "High"; }
-    state.filter = f; state.tab = "tasks"; state.expanded = new Set(); render();
+    const [uId, kind] = spec.split("|");
+    state.mt = { unit: uId || "", key: ["done", "prog", "ns", "blk", "high"].includes(kind) ? kind : "", pri: "", q: "" };
+    render(); const el = document.getElementById("monthTasks"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   // ---------- who is signed in: profile, settings, role requests ----------
