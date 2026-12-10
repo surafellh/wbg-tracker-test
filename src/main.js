@@ -631,17 +631,26 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
   }
 
   state.rdl = null;   // { sel:Set(unit ids), fmt:"pptx"|"xlsx"|"pdf" }
-  function openRdl(){
-    const us = sortedUnits().filter(u => repTasks((state.plans[u.id] && state.plans[u.id].tasks) || []).length);
-    state.rdl = { sel: new Set(state.filter.unit ? [state.filter.unit] : us.map(u => u.id)), fmt: "pptx" }; renderRdl();
+  // The download window follows the period being viewed: the week's plans, or the distinct tasks of the Ethiopian month
+  const rdlMonth = () => !!(state.rdl && state.rdl.month);
+  function rdlPool(month){
+    const txt = (r, k) => r.texts.filter(t => t[k]).map(t => `${weekLabel(t.week)}: ${t[k]}`).join("\n");
+    if (month) return (monthStats() || []).map(r => ({ id: r.u.id, name: r.u.name, type: r.u.type || "", tasks: r.tasks.filter(t => t.kind !== "KPI / OKR"), wins: txt(r, "wins"), blockers: txt(r, "blockers"), asks: txt(r, "asks") }));
+    return sortedUnits().map(u => { const p = state.plans[u.id]; return { id: u.id, name: u.name, type: u.type || "", tasks: repTasks((p && p.tasks) || []), wins: (p && p.wins) || "", blockers: (p && p.blockers) || "", asks: (p && p.asks) || "" }; });
+  }
+  function openRdl(month){
+    month = month === true;
+    if (month && !state.monthData) { toast("The month is still loading. Try again in a moment."); return; }
+    const us = rdlPool(month).filter(u => u.tasks.length);
+    state.rdl = { month, sel: new Set(month ? us.map(u => u.id) : (state.filter.unit ? [state.filter.unit] : us.map(u => u.id))), fmt: "pptx" }; renderRdl();
   }
   function renderRdl(){
     const root = $("#modalRoot"), d = state.rdl; if (!d) { if (!state.bf && !state.history) root.innerHTML = ""; return; }
-    const us = sortedUnits().filter(u => repTasks((state.plans[u.id] && state.plans[u.id].tasks) || []).length);
+    const us = rdlPool(rdlMonth()).filter(u => u.tasks.length), mo = rdlMonth();
     const grp = (type, label) => { const l = us.filter(u => (u.type || "") === type); return l.length ? `<div class="group-h2"><span>${label}</span><span><button class="btn small" type="button" data-rdlgrp="${esc(type)}">Select all</button></span></div>${l.map(u => `<label class="rdl-row"><input type="checkbox" data-rdlu="${esc(u.id)}" ${d.sel.has(u.id) ? "checked" : ""}> ${esc(u.name)}</label>`).join("")}` : ""; };
     const other = us.filter(u => !["Business unit", "Corporate function"].includes(u.type || ""));
     root.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="rdlTitle">
-      <div class="panel-head"><div><h2 id="rdlTitle">Download the weekly report</h2><div class="small muted">${esc(weekLabel(state.week))} · ${finalOn() ? "final status" : "status so far (updates still open)"}</div></div></div>
+      <div class="panel-head"><div><h2 id="rdlTitle">Download the ${mo ? "monthly" : "weekly"} report</h2><div class="small muted">${mo ? esc(ethName(state.eth)) + " · distinct tasks at latest status" : esc(weekLabel(state.week)) + " · " + (finalOn() ? "final status" : "status so far (updates still open)")}</div></div></div>
       <div style="padding:0 16px 8px"><div class="toolbar" style="margin:6px 0"><button class="btn" type="button" id="rdlAll">All units</button><button class="btn" type="button" id="rdlNone">None</button><span class="small muted" id="rdlCount">${d.sel.size} selected</span></div>
         ${grp("Business unit", "Business units")}${grp("Corporate function", "Corporate functions")}${other.length ? `<div class="group-h2"><span>Other</span></div>${other.map(u => `<label class="rdl-row"><input type="checkbox" data-rdlu="${esc(u.id)}" ${d.sel.has(u.id) ? "checked" : ""}> ${esc(u.name)}</label>`).join("")}` : ""}
         <div class="group-h2"><span>Format</span></div>
@@ -649,35 +658,35 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
       <div class="save-bar"><span class="small muted">Only the units you tick are included.</span><div class="toolbar"><button class="btn" type="button" id="rdlCancel">Cancel</button><button class="btn primary" type="button" id="rdlGo">Download</button></div></div></div></div>`;
   }
   function rdlUnits(){
-    return sortedUnits().filter(u => state.rdl.sel.has(u.id)).map(u => { const p = state.plans[u.id]; return { id: u.id, name: u.name, type: u.type || "", tasks: repTasks((p && p.tasks) || []), wins: (p && p.wins) || "", blockers: (p && p.blockers) || "", asks: (p && p.asks) || "" }; }).filter(u => u.tasks.length);
+    return rdlPool(rdlMonth()).filter(u => state.rdl.sel.has(u.id) && u.tasks.length);
   }
   async function rdlGo(){
     const d = state.rdl; if (!d) return;
     const units = rdlUnits(); if (!units.length) { toast("Tick at least one unit that has tasks"); return; }
-    const fin = weekClosed(state.week), scope = units.length === 1 ? units[0].name : `${units.length} units`, stamp = `${state.week}${units.length === 1 ? " " + safeName(units[0].name) : ""}`;
+    const mo = !!d.month, KIND = mo ? "Monthly" : "Weekly", kl = KIND.toLowerCase(), per = mo ? ethName(state.eth) : weekLabel(state.week), fin = mo ? false : weekClosed(state.week), scope = units.length === 1 ? units[0].name : `${units.length} units`, stamp = `${mo ? monthFile() : state.week}${units.length === 1 ? " " + safeName(units[0].name) : ""}`;
     const stOf = t => fin ? finalLabel(t) : (t.status || "No status");
     try {
       if (d.fmt === "pptx") {
         if (!downloads) { toast("Downloads are not available here"); return; }
         toast("Building the PowerPoint…");
         const { buildDeck } = await import("./pptdeck.js");
-        const pptx = await buildDeck(units, { weekLabel: weekLabel(state.week), final: fin, scope });
+        const pptx = await buildDeck(units, { weekLabel: per, kind: KIND, final: fin, scope });
         const data = await pptx.write({ outputType: "arraybuffer" });
-        await save(`Wagwago weekly performance ${stamp}.pptx`, data, "PowerPoint saved");
+        await save(`Wagwago ${kl} performance ${stamp}.pptx`, data, "PowerPoint saved");
       } else if (d.fmt === "xlsx") {
         if (!libsReady("xlsx")) return;
         const wb = XLSX.utils.book_new();
-        const sum = [[`Weekly performance · ${weekLabel(state.week)}`], [fin ? "Final status (update period closed)" : "Status so far (updates still open)"], [], ["Unit", "Type", "Tasks", ...FINAL_LABELS, "Average % reached"],
+        const sum = [[`${KIND} performance · ${per}`], [mo ? "Distinct tasks at latest status" : fin ? "Final status (update period closed)" : "Status so far (updates still open)"], [], ["Unit", "Type", "Tasks", ...FINAL_LABELS, "Average % reached"],
           ...units.map(u => { const s = finalSummary(u.tasks); return [u.name, u.type, s.total, ...FINAL_LABELS.map(l => s.counts[l]), s.avg === null ? "" : s.avg / 100]; })];
         const all = finalSummary(units.flatMap(u => u.tasks)); sum.push(["Total", "", all.total, ...FINAL_LABELS.map(l => all.counts[l]), all.avg === null ? "" : all.avg / 100]);
         const ws = sheetFromRows(sum, [34, 18, 8, 12, 14, 18, 16, 12, 18]); pctFormat(ws, 8, 4); XLSX.utils.book_append_sheet(wb, ws, "Summary");
         const head = ["Unit", ...taskHead.slice(1)]; head[6] = fin ? "Final status" : "Status";
         const rows = units.flatMap(u => u.tasks.map((t, i) => [u.name, ...xlsxTask({ ...t, status: stOf(t) }, i).slice(1)]));
         const wt = sheetFromRows([head, ...rows], [30, ...taskWidths.slice(1)]); pctFormat(wt, 7, 1); pctFormat(wt, 22, 1); XLSX.utils.book_append_sheet(wb, wt, "Tasks");
-        await writeXlsx(wb, `Wagwago weekly performance ${stamp}.xlsx`, "Excel saved");
+        await writeXlsx(wb, `Wagwago ${kl} performance ${stamp}.xlsx`, "Excel saved");
       } else {
         if (!libsReady("pdf")) return;
-        const doc = newPdf("Weekly performance", `Week of ${weekLabel(state.week)}  ·  ${scope}  ·  ${fin ? "final status" : "status so far"}`);
+        const doc = newPdf(`${KIND} performance`, `${mo ? "" : "Week of "}${per}  ·  ${scope}  ·  ${mo ? "latest status" : fin ? "final status" : "status so far"}`);
         const all = finalSummary(units.flatMap(u => u.tasks));
         doc.autoTable({ startY: 92, margin: { left: 30, right: 30 }, head: [["Unit", "Tasks", ...FINAL_LABELS, "Average"]],
           body: [...units.map(u => { const s = finalSummary(u.tasks); return [u.name, s.total, ...FINAL_LABELS.map(l => s.counts[l]), s.avg === null ? "–" : s.avg + "%"]; }), ["Total", all.total, ...FINAL_LABELS.map(l => all.counts[l]), all.avg === null ? "–" : all.avg + "%"]], ...tableStyle() });
@@ -685,8 +694,8 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
         let y = sectionTitle(doc, "Tasks", doc.lastAutoTable.finalY + 26);
         doc.autoTable({ startY: y, margin: { left: 30, right: 30 }, head: [pdfHead(true)], body: list.map((t, i) => pdfTask({ ...t, prevStatus: "" }, i, t.unitName)),
           columnStyles: { 0: { cellWidth: 62, fontStyle: "bold" }, 1: { cellWidth: 104, fontStyle: "bold" }, 2: { cellWidth: 90 }, 3: { cellWidth: 48 }, 4: { cellWidth: 50 }, 5: { cellWidth: 38 }, 6: { cellWidth: 34 }, 7: { cellWidth: 48 }, 8: { cellWidth: 24 }, 9: { cellWidth: 46 }, 10: { cellWidth: 56 }, 11: { cellWidth: 58 } }, ...pdfStyle() });
-        pdfFooter(doc, "Weekly performance");
-        await save(`Wagwago weekly performance ${stamp}.pdf`, doc.output("arraybuffer"), "PDF saved. Open it to print.");
+        pdfFooter(doc, `${KIND} performance`);
+        await save(`Wagwago ${kl} performance ${stamp}.pdf`, doc.output("arraybuffer"), "PDF saved. Open it to print.");
       }
       state.rdl = null; renderRdl();
     } catch (e) { toast("Could not build the file: " + (e && e.message ? e.message : "unknown error")); }
@@ -850,7 +859,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     const e = state.eth, rng = ethMonthRange(e);
     const head = `<div class="panel-head"><div class="toolbar"><h2>${esc(ethName(e))}</h2><span class="muted small">${esc(fmt(rng.start))} – ${esc(fmt(rng.end))} ${parse(rng.end).getFullYear()}</span>
       <label class="small muted" for="mBasis">A week counts in the month it</label><select id="mBasis"><option value="end" ${state.monthBasis === "end" ? "selected" : ""}>ends in (last day)</option><option value="start" ${state.monthBasis === "start" ? "selected" : ""}>starts in (first day)</option></select></div>
-      <div class="toolbar"><select id="mView" aria-label="Report view"><option value="tasks" ${state.monthView === "tasks" ? "selected" : ""}>Tasks (latest status)</option><option value="weekly" ${state.monthView === "weekly" ? "selected" : ""}>Weekly performance</option></select>${state.monthView === "weekly" ? "" : `<label class="small"><input type="checkbox" id="mDept" ${state.monthByDept ? "checked" : ""}> Show departments</label>`}<button class="btn" id="mRefresh">Refresh</button>${downloads && state.monthData ? `<button class="btn primary" id="mPdf">${state.monthView === "weekly" ? "Weekly performance (PDF)" : "Monthly report (PDF)"}</button><button class="btn" id="mXlsx">Excel</button>` : ""}</div></div>`;
+      <div class="toolbar"><select id="mView" aria-label="Report view"><option value="tasks" ${state.monthView === "tasks" ? "selected" : ""}>Tasks (latest status)</option><option value="weekly" ${state.monthView === "weekly" ? "selected" : ""}>Weekly performance</option></select>${state.monthView === "weekly" ? "" : `<label class="small"><input type="checkbox" id="mDept" ${state.monthByDept ? "checked" : ""}> Show departments</label>`}<button class="btn" id="mRefresh">Refresh</button>${downloads && state.monthData ? `<button class="btn primary" id="mRdl" title="Choose units and format, including a PowerPoint with charts and the full task list">Download…</button><button class="btn" id="mPdf">${state.monthView === "weekly" ? "Weekly performance (PDF)" : "Monthly report (PDF)"}</button><button class="btn" id="mXlsx">Excel</button>` : ""}</div></div>`;
     if (!db) return `<div class="panel">${head}<div class="empty"><b>No data</b>The shared store is not available in this view.</div></div>`;
     if (state.monthLoading || !state.monthData) return `<div class="panel">${head}<div class="empty"><b>Collecting the weeks of ${esc(ETH_M[e.m - 1])}…</b></div></div>`;
     if (state.monthView === "weekly") return `<div class="panel" style="margin-bottom:16px">${head}</div>${renderWeeklyPerf()}`;
@@ -2320,6 +2329,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     else if (t.dataset.chip) { const k = t.dataset.chip, f = state.filter; if (k==="statuses") { f.statuses = []; f.status = ""; } else if (k==="period") f.period = "week"; else f[k] = ""; render(); }
     else if (t.id==="tglAll") {}
     else if (t.id==="mRefresh") loadMonth();
+    else if (t.id==="mRdl") openRdl(true);
     else if (t.id==="mPdf") exportMonthPdf();
     else if (t.id==="mXlsx") exportMonthXlsx();
     else if (t.id==="printBtn") window.print();
@@ -2336,7 +2346,7 @@ applyPlugin(jsPDF); window.jspdf = { jsPDF }; window.XLSX = XLSX;
     else if (t.id==="xlsxAllBtn") exportXlsxAll();
     else if (t.id==="unitPdfBtn") exportUnitPdf();
     else if (t.id==="unitXlsxBtn") exportUnitXlsx();
-    else if (t.id==="rdlBtn") openRdl();
+    else if (t.id==="rdlBtn") openRdl(state.filter.period === "month");
     else if (t.id==="tasksPdfBtn") exportTasksPdf();
     else if (t.id==="tasksXlsxBtn") exportTasksXlsx();
     else if (t.dataset.copy) copyReminder(t.dataset.copy, t);

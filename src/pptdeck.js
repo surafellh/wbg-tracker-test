@@ -10,7 +10,8 @@ export async function buildDeck(units, opts) {
   const Pptx = mod.default || mod;
   const pptx = new Pptx();
   pptx.layout = "LAYOUT_WIDE"; // 13.33 x 7.5 in
-  pptx.title = `Weekly performance · ${opts.weekLabel}`;
+  const KIND = opts.kind || "Weekly", PER_WORD = KIND === "Monthly" ? "month" : "week";
+  pptx.title = `${KIND} performance · ${opts.weekLabel}`;
   pptx.author = "Wagwago Business Group · Group Strategy";
   const W = 13.33;
 
@@ -19,7 +20,7 @@ export async function buildDeck(units, opts) {
     s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: W, h: 0.95, fill: { color: GOLD }, line: { color: GOLD } });
     s.addText(title, { x: 0.5, y: 0.12, w: 9.5, h: 0.5, fontFace: FONT, fontSize: 24, bold: true, color: INK, fit: "shrink" });
     s.addText(sub || opts.weekLabel, { x: 0.5, y: 0.55, w: 9.5, h: 0.3, fontFace: FONT, fontSize: 12, color: "5C4A10" });
-    s.addText("Wagwago Business Group · Weekly performance", { x: 8.3, y: 0.3, w: 4.6, h: 0.3, fontFace: FONT, fontSize: 10, color: "5C4A10", align: "right" });
+    s.addText(`Wagwago Business Group · ${KIND} performance`, { x: 8.3, y: 0.3, w: 4.6, h: 0.3, fontFace: FONT, fontSize: 10, color: "5C4A10", align: "right" });
   };
   const kpi = (s, x, y, w, big, label, color) => {
     s.addShape(pptx.ShapeType.roundRect, { x, y, w, h: 1.05, fill: { color: SOFT }, line: { color: LINE }, rectRadius: 0.08 });
@@ -43,12 +44,12 @@ export async function buildDeck(units, opts) {
   let s = pptx.addSlide();
   s.background = { color: GOLD };
   s.addText("WAGWAGO BUSINESS GROUP · GROUP STRATEGY", { x: 0.7, y: 1.5, w: 11.5, h: 0.4, fontFace: FONT, fontSize: 14, bold: true, color: "7A3E00" });
-  s.addText("Weekly performance report", { x: 0.7, y: 2.0, w: 11.5, h: 1.0, fontFace: FONT, fontSize: 44, bold: true, color: INK });
+  s.addText(`${KIND} performance report`, { x: 0.7, y: 2.0, w: 11.5, h: 1.0, fontFace: FONT, fontSize: 44, bold: true, color: INK });
   s.addText(opts.weekLabel, { x: 0.7, y: 3.1, w: 11.5, h: 0.6, fontFace: FONT, fontSize: 24, color: INK });
   s.addText(`${opts.scope} · ${opts.final ? "Final status (update period closed)" : "Status so far (update period still open)"}`, { x: 0.7, y: 3.8, w: 11.5, h: 0.4, fontFace: FONT, fontSize: 14, color: "5C4A10" });
 
   // 2. the week at a glance
-  s = pptx.addSlide(); head(s, "The week at a glance", `${opts.weekLabel} · ${opts.scope}`);
+  s = pptx.addSlide(); head(s, `The ${PER_WORD} at a glance`, `${opts.weekLabel} · ${opts.scope}`);
   kpi(s, 0.5, 1.25, 2.9, tot.avg === null ? "–" : tot.avg + "%", "average % reached");
   kpi(s, 3.6, 1.25, 2.9, tot.total, "tasks in the report");
   kpi(s, 6.7, 1.25, 2.9, tot.counts["Achieved"], "achieved", FINAL_COLOR["Achieved"]);
